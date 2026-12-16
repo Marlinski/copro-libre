@@ -44,6 +44,11 @@
 		i.role === 'owner'
 			? `Bonjour à tous ! La copropriété a maintenant son espace en ligne : signalements, suivi des sujets avec le syndic et documents de la copro. Pour vous inscrire (1 minute, validé par le conseil syndical) : ${joinUrl(i.code)}`
 			: `Bonjour ! L'immeuble a maintenant son espace en ligne pour signaler un problème et suivre ce qui se passe dans la résidence. Pour vous inscrire (1 minute) : ${joinUrl(i.code)}`;
+	async function copyUrl(i: Invite) {
+		await navigator.clipboard.writeText(joinUrl(i.code));
+		copied = 'url:' + i.code;
+		setTimeout(() => (copied = ''), 2500);
+	}
 	async function copyLink(i: Invite) {
 		await navigator.clipboard.writeText(shareText(i));
 		copied = i.code;
@@ -219,23 +224,40 @@
 </form>
 <div class="invites">
 	{#each invites as i (i.code)}
-		<div class="invite" class:off={!i.active}>
-			{#if qr[i.code]}<img src={qr[i.code]} alt="QR code {i.label}" />{/if}
-			<strong>{i.label}</strong>
-			<span class="muted small">{i.role === 'owner' ? 'Copropriétaires' : 'Habitants et locataires'} · code {i.code}</span>
-			{#if i.active}
-				<code class="link">{joinUrl(i.code).replace(/^https?:\/\//, '')}</code>
-				<div class="row share">
-					<a class="btn sm wa" href={whatsapp(i)} target="_blank" rel="noopener"><Icon name="message" size={14} /> WhatsApp</a>
-					<button class="btn ghost sm" onclick={() => copyLink(i)}><Icon name={copied === i.code ? 'check' : 'send'} size={14} /> {copied === i.code ? 'Message copié' : 'Copier le message'}</button>
-					{#if canShare}<button class="btn ghost sm" onclick={() => nativeShare(i)}>Partager…</button>{/if}
-				</div>
-			{/if}
-			<div class="row">
-				{#if i.active}<button class="btn ghost sm" onclick={() => printInvite(i)}><Icon name="printer" size={14} /> Imprimer</button>{/if}
-				<button class="btn quiet sm" onclick={() => toggleInvite(i)}>{i.active ? 'Désactiver' : 'Réactiver'}</button>
+		<article class="invite" class:off={!i.active}>
+			<div class="qr">{#if qr[i.code]}<img src={qr[i.code]} alt="QR code {i.label}" />{/if}</div>
+			<div class="body">
+				<header>
+					<h3>{i.label}</h3>
+					<span class="chip fill tone-{i.role === 'owner' ? 'green' : 'sky'}">{i.role === 'owner' ? 'Copropriétaires' : 'Habitants'}</span>
+					{#if !i.active}<span class="chip fill">Désactivée</span>{/if}
+				</header>
+				{#if i.active}
+					<div class="linkbox">
+						<span class="url" title={joinUrl(i.code)}>{joinUrl(i.code).replace(/^https?:\/\//, '')}</span>
+						<button type="button" class="copy" onclick={() => copyUrl(i)}>
+							<Icon name={copied === 'url:' + i.code ? 'check' : 'clip'} size={14} />
+							{copied === 'url:' + i.code ? 'Copié' : 'Copier le lien'}
+						</button>
+					</div>
+					<p class="message">{shareText(i)}</p>
+					<div class="actions">
+						<a class="btn sm wa" href={whatsapp(i)} target="_blank" rel="noopener"><Icon name="message" size={15} /> Envoyer sur WhatsApp</a>
+						<button type="button" class="btn ghost sm" onclick={() => copyLink(i)}>
+							<Icon name={copied === i.code ? 'check' : 'send'} size={15} />
+							{copied === i.code ? 'Message copié' : 'Copier le message'}
+						</button>
+						{#if canShare}<button type="button" class="btn ghost sm" onclick={() => nativeShare(i)}>Partager…</button>{/if}
+						<span class="grow"></span>
+						<button type="button" class="btn quiet sm" onclick={() => printInvite(i)}><Icon name="printer" size={15} /> Affiche</button>
+						<button type="button" class="btn quiet sm" onclick={() => toggleInvite(i)}>Désactiver</button>
+					</div>
+				{:else}
+					<p class="muted small">Ce lien ne permet plus de s'inscrire.</p>
+					<div class="actions"><button type="button" class="btn ghost sm" onclick={() => toggleInvite(i)}>Réactiver</button></div>
+				{/if}
 			</div>
-		</div>
+		</article>
 	{/each}
 </div>
 
@@ -334,41 +356,119 @@
 	}
 	.invites {
 		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
 		gap: 1rem;
 	}
 	.invite {
 		display: grid;
-		justify-items: center;
-		gap: 0.4rem;
-		text-align: center;
-		padding: 1.2rem;
+		grid-template-columns: 9.5rem 1fr;
+		gap: 1.4rem;
+		align-items: start;
+		padding: 1.25rem;
 		background: var(--card);
 		border: 1px solid var(--line);
 	}
-	.invite .link {
-		font-size: 0.82rem;
-		padding: 0.3rem 0.5rem;
-		border-radius: 6px;
-		background: var(--surface-2, #f1ece2);
-		word-break: break-all;
+	.invite.off {
+		opacity: 0.6;
+	}
+	.qr img {
+		display: block;
+		width: 100%;
+		aspect-ratio: 1;
+		background: #fff;
+		padding: 0.4rem;
+		border: 1px solid var(--line);
+	}
+	.body {
+		display: grid;
+		gap: 0.8rem;
+		min-width: 0;
+	}
+	.body header {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 0.6rem;
+	}
+	.body h3 {
+		margin: 0;
+		font-family: var(--font-display);
+		font-weight: 500;
+		font-size: 1.3rem;
+		color: var(--ink);
+	}
+	.linkbox {
+		display: flex;
+		align-items: stretch;
+		border: 1px solid var(--rule);
+		background: var(--paper);
+		min-width: 0;
+	}
+	.url {
+		flex: 1;
+		min-width: 0;
+		padding: 0.55rem 0.75rem;
+		font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+		font-size: 0.88rem;
+		color: var(--ink);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 		user-select: all;
 	}
-	.invite .share {
+	.copy {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+		padding: 0 0.85rem;
+		border: 0;
+		border-left: 1px solid var(--rule);
+		background: var(--card-2);
+		color: var(--ink);
+		font: inherit;
+		font-size: 0.85rem;
+		font-weight: 500;
+		cursor: pointer;
+		white-space: nowrap;
+	}
+	.copy:hover {
+		background: var(--line);
+	}
+	.message {
+		margin: 0;
+		padding: 0.7rem 0.9rem;
+		border-left: 3px solid var(--green);
+		background: var(--green-soft);
+		color: var(--ink-2);
+		font-size: 0.9rem;
+		line-height: 1.5;
+	}
+	.actions {
+		display: flex;
 		flex-wrap: wrap;
-		gap: 0.4rem;
-		justify-content: center;
+		align-items: center;
+		gap: 0.5rem;
 	}
-	.invite .wa {
-		background: #1f8a4c;
-		border-color: #1f8a4c;
-		color: #fff;
+	.actions .grow {
+		flex: 1;
 	}
-	.invite img {
-		width: 170px;
-		height: 170px;
-		background: #fff;
-		padding: 6px;
+	.wa {
+		--bg: #1f8a4c;
+		--fg: #fff;
+	}
+	@media (max-width: 700px) {
+		.invite {
+			grid-template-columns: 1fr;
+		}
+		.qr {
+			width: 9rem;
+			justify-self: center;
+		}
+		.actions .grow {
+			display: none;
+		}
+		.actions .btn {
+			flex: 1 1 auto;
+		}
 	}
 	@media (max-width: 960px) {
 		.pending,

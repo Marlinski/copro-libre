@@ -622,7 +622,7 @@
 		gap: 0.4rem;
 	}
 	.composer.dragging {
-		box-shadow: 0 0 0 2px var(--accent, #c4553a);
+		box-shadow: 0 0 0 2px var(--brick);
 	}
 	.tools {
 		gap: 0.3rem;
@@ -640,7 +640,7 @@
 		cursor: pointer;
 	}
 	.tool:hover {
-		background: var(--surface-2, #f1ece2);
+		background: var(--card-2);
 	}
 	.tool.cam {
 		display: none;
@@ -664,7 +664,7 @@
 		gap: 0.4rem;
 		padding: 0.2rem 0.3rem 0.2rem 0.25rem;
 		border-radius: 8px;
-		background: var(--surface-2, #f1ece2);
+		background: var(--card-2);
 		font-size: 0.85rem;
 		max-width: 16rem;
 	}

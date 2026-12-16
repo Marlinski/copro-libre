@@ -131,7 +131,7 @@
 		gap: 0.5rem;
 		padding: 0.3rem 0.4rem;
 		border-radius: 9px;
-		background: var(--surface-2, #f1ece2);
+		background: var(--card-2);
 	}
 	.files.small li {
 		background: transparent;
@@ -145,7 +145,7 @@
 		letter-spacing: 0.04em;
 		padding: 0.25rem 0.3rem;
 		border-radius: 5px;
-		background: var(--bg, #fbf8f2);
+		background: var(--card);
 		min-width: 2.4rem;
 		text-align: center;
 	}

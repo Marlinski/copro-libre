@@ -239,7 +239,13 @@ async fn join(State(state): State<AppState>, Json(req): Json<Join>) -> AppResult
             .ok_or_else(|| AppError::BadRequest("code d'invitation invalide".into()))?;
 
     // Toute inscription est validée par un administrateur (et rattachée à son logement à ce moment-là).
-    let role = if relation == Some("owner") { "owner".to_string() } else { role };
+    // Le rôle suit la relation déclarée : seul un propriétaire obtient l'accès aux documents,
+    // même s'il est arrivé par le lien des copropriétaires (l'administrateur valide ensuite).
+    let role = match relation {
+        Some("owner") => "owner".to_string(),
+        Some(_) => "resident".to_string(),
+        None => role,
+    };
     let id = Uuid::new_v4();
     let inserted = sqlx::query(
         "INSERT INTO users (id, email, phone, display_name, role, status, building, apartment, consent_at, requested_lot, requested_relation)

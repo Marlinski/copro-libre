@@ -1,0 +1,155 @@
+/* Thème de base. Le style "dessin nantais" viendra plus tard ; tout passe par ces jetons. */
+@import url('https://fonts.googleapis.com/css2?family=Caveat:wght@600&family=Nunito:wght@400;600;700&display=swap');
+
+:root {
+	--paper: #fbf8f1;
+	--paper-2: #f3eedf;
+	--ink: #23302b;
+	--muted: #6b746f;
+	--line: #d9d2bf;
+	--accent: #0f8a6b; /* vert Nantes */
+	--accent-ink: #ffffff;
+	--sun: #f6c445; /* jaune grue */
+	--danger: #b8432f;
+	--radius: 10px;
+	--font-body: 'Nunito', system-ui, sans-serif;
+	--font-hand: 'Caveat', 'Comic Sans MS', cursive;
+	color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme='light']) {
+		--paper: #1c211f;
+		--paper-2: #242a27;
+		--ink: #ece7da;
+		--muted: #a2a99f;
+		--line: #3a423e;
+		--accent: #3fbf98;
+		--accent-ink: #10201a;
+		--sun: #f6c445;
+		--danger: #e0705b;
+		color-scheme: dark;
+	}
+}
+
+* {
+	box-sizing: border-box;
+}
+body {
+	margin: 0;
+	background: var(--paper);
+	color: var(--ink);
+	font-family: var(--font-body);
+	line-height: 1.5;
+}
+h1,
+h2,
+h3 {
+	font-family: var(--font-hand);
+	font-weight: 600;
+	line-height: 1.1;
+}
+h1 {
+	font-size: 2.4rem;
+	margin: 0.2rem 0 1rem;
+}
+h2 {
+	font-size: 1.8rem;
+	margin: 1.5rem 0 0.75rem;
+}
+a {
+	color: var(--accent);
+}
+.muted {
+	color: var(--muted);
+}
+.card {
+	background: var(--paper-2);
+	border: 2px solid var(--ink);
+	border-radius: var(--radius);
+	padding: 1rem;
+	box-shadow: 3px 3px 0 var(--line);
+}
+.stack {
+	display: grid;
+	gap: 0.75rem;
+}
+.row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	align-items: center;
+}
+label {
+	display: grid;
+	gap: 0.25rem;
+	font-weight: 600;
+}
+input,
+textarea,
+select {
+	font: inherit;
+	color: var(--ink);
+	background: var(--paper);
+	border: 2px solid var(--line);
+	border-radius: 8px;
+	padding: 0.55rem 0.7rem;
+	width: 100%;
+}
+input:focus,
+textarea:focus,
+select:focus {
+	outline: none;
+	border-color: var(--accent);
+}
+input[type='checkbox'] {
+	width: auto;
+}
+button {
+	font: inherit;
+	font-weight: 700;
+	cursor: pointer;
+	border: 2px solid var(--ink);
+	border-radius: 8px;
+	padding: 0.5rem 1rem;
+	background: var(--accent);
+	color: var(--accent-ink);
+	box-shadow: 2px 2px 0 var(--ink);
+}
+button:active {
+	transform: translate(1px, 1px);
+	box-shadow: 1px 1px 0 var(--ink);
+}
+button:disabled {
+	opacity: 0.6;
+	cursor: default;
+}
+button.secondary {
+	background: var(--paper);
+	color: var(--ink);
+}
+button.link {
+	background: none;
+	border: none;
+	box-shadow: none;
+	padding: 0;
+	color: var(--ink);
+	font-weight: 400;
+}
+.badge {
+	display: inline-block;
+	font-size: 0.8rem;
+	font-weight: 700;
+	padding: 0.05rem 0.55rem;
+	border: 1.5px solid var(--ink);
+	border-radius: 999px;
+	background: var(--paper);
+}
+.badge.sun {
+	background: var(--sun);
+	color: #23302b;
+}
+.error {
+	color: var(--danger);
+	font-weight: 600;
+}

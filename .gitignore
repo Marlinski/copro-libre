@@ -1,0 +1,9 @@
+.env
+.env.*
+!.env.example
+data/
+.playwright-mcp/
+target/
+node_modules/
+frontend/build/
+frontend/.svelte-kit/

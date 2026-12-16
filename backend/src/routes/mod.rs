@@ -6,7 +6,11 @@ use crate::AppState;
 mod admin;
 mod announcements;
 pub mod auth;
+mod attachments;
 mod documents;
+mod lots;
+mod meetings;
+mod site;
 mod tickets;
 
 pub fn api() -> Router<AppState> {
@@ -16,6 +20,10 @@ pub fn api() -> Router<AppState> {
         .merge(auth::router())
         .merge(announcements::router())
         .merge(tickets::router())
+        .merge(attachments::router())
+        .merge(meetings::router())
+        .merge(site::router())
+        .merge(lots::router())
         .merge(documents::router())
         .merge(admin::router())
 }
@@ -28,3 +36,5 @@ async fn health() -> Json<Value> {
 async fn public_config(State(state): State<AppState>) -> Json<crate::config::CoproConfig> {
     Json(state.cfg.copro.clone())
 }
+
+pub use auth::invite_page;

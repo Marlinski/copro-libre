@@ -25,6 +25,10 @@ pub struct CoproConfig {
     pub address: Option<String>,
     /// Bâtiments / escaliers proposés à l'inscription (COPRO_BUILDINGS, séparés par des ";").
     pub buildings: Vec<String>,
+    /// RGPD : adresse à laquelle exercer ses droits (PRIVACY_CONTACT, à défaut ADMIN_EMAIL)
+    pub privacy_contact: Option<String>,
+    /// RGPD : hébergeur et lieu d'hébergement des données (HOSTING_INFO)
+    pub hosting: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -57,6 +61,8 @@ impl Config {
             buildings: var("COPRO_BUILDINGS")
                 .map(|b| b.split(';').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect())
                 .unwrap_or_default(),
+            privacy_contact: var("PRIVACY_CONTACT").or_else(|| var("ADMIN_EMAIL")),
+            hosting: var("HOSTING_INFO"),
         };
         Ok(Self {
             mail_from: var("MAIL_FROM").unwrap_or_else(|| format!("{} <noreply@localhost>", copro.name)),

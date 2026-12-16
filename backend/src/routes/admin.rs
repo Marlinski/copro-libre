@@ -28,6 +28,8 @@ struct UserRow {
     status: String,
     building: Option<String>,
     apartment: Option<String>,
+    requested_lot: Option<String>,
+    requested_relation: Option<String>,
     #[serde(with = "time::serde::rfc3339")]
     created_at: OffsetDateTime,
 }
@@ -36,7 +38,7 @@ struct UserRow {
 async fn list_users(State(state): State<AppState>, user: CurrentUser) -> AppResult<Json<Vec<UserRow>>> {
     user.require(Role::Council)?;
     let rows = sqlx::query_as::<_, UserRow>(
-        "SELECT id, email, phone, display_name, role, status, building, apartment, created_at
+        "SELECT id, email, phone, display_name, role, status, building, apartment, requested_lot, requested_relation, created_at
          FROM users ORDER BY (status = 'pending') DESC, display_name",
     )
     .fetch_all(&state.db)
@@ -48,6 +50,9 @@ async fn list_users(State(state): State<AppState>, user: CurrentUser) -> AppResu
 struct UpdateUser {
     role: Option<String>,
     status: Option<String>,
+    /// à la validation : rattacher la personne à un lot (propriétaire / locataire / résident)
+    lot_id: Option<Uuid>,
+    relation: Option<String>,
 }
 
 async fn update_user(State(state): State<AppState>, user: CurrentUser, Path(id): Path<Uuid>, Json(req): Json<UpdateUser>) -> AppResult<Json<()>> {
@@ -73,6 +78,18 @@ async fn update_user(State(state): State<AppState>, user: CurrentUser, Path(id):
         .bind(&req.status)
         .execute(&state.db)
         .await?;
+    if let Some(lot_id) = req.lot_id {
+        let relation = req.relation.as_deref().unwrap_or("resident");
+        if !["owner", "tenant", "resident"].contains(&relation) {
+            return Err(AppError::BadRequest("relation invalide".into()));
+        }
+        sqlx::query("INSERT INTO lot_occupants (lot_id, user_id, relation) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING")
+            .bind(lot_id)
+            .bind(id)
+            .bind(relation)
+            .execute(&state.db)
+            .await?;
+    }
     if req.status.as_deref() == Some("disabled") {
         sqlx::query("DELETE FROM sessions WHERE user_id = $1").bind(id).execute(&state.db).await?;
     }
@@ -111,8 +128,6 @@ async fn list_invites(State(state): State<AppState>, user: CurrentUser) -> AppRe
 struct NewInvite {
     label: String,
     role: String,
-    #[serde(default)]
-    auto_approve: bool,
 }
 
 async fn create_invite(State(state): State<AppState>, user: CurrentUser, Json(req): Json<NewInvite>) -> AppResult<Json<String>> {
@@ -125,7 +140,7 @@ async fn create_invite(State(state): State<AppState>, user: CurrentUser, Json(re
         .bind(&code)
         .bind(req.label.trim())
         .bind(&req.role)
-        .bind(req.auto_approve)
+        .bind(false) // toute inscription passe par la validation d'un administrateur
         .bind(user.id)
         .execute(&state.db)
         .await?;

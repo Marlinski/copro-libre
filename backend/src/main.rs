@@ -28,10 +28,14 @@ pub struct AppState {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let _ = dotenvy::dotenv();
+    let dotenv = dotenvy::dotenv();
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,sqlx=warn".into()))
         .init();
+    match dotenv {
+        Err(e) if !e.not_found() => anyhow::bail!("fichier .env invalide : {e}"),
+        _ => {}
+    }
 
     let cfg = Config::from_env()?;
     let db = PgPoolOptions::new().max_connections(10).connect(&cfg.database_url).await?;
@@ -47,7 +51,10 @@ async fn main() -> anyhow::Result<()> {
 
     let state = AppState { mailer: Arc::new(Mailer::from_config(&cfg)?), db, cfg: Arc::new(cfg) };
 
-    let mut app = Router::new().nest("/api", routes::api());
+    let api = routes::api().fallback(|| async { (axum::http::StatusCode::NOT_FOUND, axum::Json(serde_json::json!({ "error": "route inconnue" }))) });
+    let mut app = Router::new()
+        .nest("/api", api)
+        .route("/i/{code}", axum::routing::get(routes::invite_page));
     // En production, le backend sert aussi le build statique du frontend (SPA).
     if let Some(dir) = &state.cfg.frontend_dir {
         app = app.fallback_service(ServeDir::new(dir).fallback(ServeFile::new(dir.join("index.html"))));

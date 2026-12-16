@@ -55,6 +55,8 @@ pub struct CurrentUser {
     pub role: Role,
     pub building: Option<String>,
     pub apartment: Option<String>,
+    pub avatar: Option<String>,
+    pub avatar_color: Option<String>,
 }
 
 impl CurrentUser {
@@ -70,7 +72,7 @@ impl FromRequestParts<AppState> for CurrentUser {
         let jar = CookieJar::from_headers(&parts.headers);
         let token = jar.get(SESSION_COOKIE).ok_or(AppError::Unauthorized)?.value().to_owned();
         sqlx::query_as::<_, CurrentUser>(
-            "SELECT u.id, u.email, u.phone, u.display_name, u.role, u.building, u.apartment
+            "SELECT u.id, u.email, u.phone, u.display_name, u.role, u.building, u.apartment, u.avatar, u.avatar_color
              FROM sessions s JOIN users u ON u.id = s.user_id
              WHERE s.token_hash = $1 AND s.expires_at > now() AND u.status = 'active'",
         )

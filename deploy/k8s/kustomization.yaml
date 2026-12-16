@@ -1,0 +1,33 @@
+# Déploiement Kubernetes d'une instance copro-libre (une copropriété = un namespace).
+#
+#   1. cp instance.env.example instance.env   et compléter (PUBLIC_URL, COPRO_*, SMTP_*, ADMIN_EMAIL…)
+#      puis choisir un POSTGRES_PASSWORD (postgres.env, cf. postgres.env.example).
+#   2. Adapter ci-dessous : namespace, image ; et le domaine dans ingress.yaml.
+#   3. kubectl apply -k deploy/k8s
+#
+# instance.env et postgres.env contiennent des secrets : ils ne sont pas versionnés.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: copro-libre
+
+resources:
+  - namespace.yaml
+  - postgres.yaml
+  - app.yaml
+  - ingress.yaml
+
+images:
+  - name: copro-libre
+    newName: localhost:5000/copro-libre
+    newTag: dev
+
+secretGenerator:
+  - name: copro-env
+    envs:
+      - instance.env
+  - name: postgres
+    envs:
+      - postgres.env
+
+generatorOptions:
+  disableNameSuffixHash: false

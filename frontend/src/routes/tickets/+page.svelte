@@ -1,138 +1,152 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { api, atLeast, fmtDate, KIND_LABEL, STATUS_LABEL, type Ticket, type TicketKind } from '#lib/api.ts';
+	import { goto } from '$app/navigation';
+	import { api, atLeast, KIND_LABEL, type Ticket, type TicketKind } from '#lib/api.ts';
 	import { session } from '#lib/session.svelte.ts';
+	import { KIND_ICON, isClosed } from '#lib/ui.ts';
+	import TicketCard from '#lib/components/TicketCard.svelte';
+	import Icon from '#lib/components/Icon.svelte';
+	import Empty from '#lib/components/Empty.svelte';
 
 	let tickets = $state<Ticket[]>([]);
-	let kind = $state<'' | TicketKind>('');
-	let showForm = $state(page.url.searchParams.has('nouveau'));
-	let draft = $state({ kind: 'incident' as TicketKind, title: '', body: '', location: '', priority: 'normal', audience: 'all' });
-	let error = $state('');
+	let loaded = $state(false);
+	let q = $state('');
 
-	const staff = $derived(atLeast(session.user, 'council'));
-	const owner = $derived(atLeast(session.user, 'owner'));
+	const isOwner = $derived(atLeast(session.user, 'owner'));
+	const assignee = $derived(page.url.searchParams.get('assignee') ?? '');
+	const status = $derived(page.url.searchParams.get('status') ?? '');
+	const kind = $derived((page.url.searchParams.get('kind') ?? '') as TicketKind | '');
+	const showClosed = $derived(page.url.searchParams.get('fermes') === '1');
 
-	async function load() {
-		tickets = await api.get<Ticket[]>(`/tickets${kind ? `?kind=${kind}` : ''}`);
-	}
 	$effect(() => {
-		kind;
-		load();
+		const qs = new URLSearchParams();
+		if (assignee) qs.set('assignee', assignee);
+		if (status) qs.set('status', status);
+		if (kind) qs.set('kind', kind);
+		loaded = false;
+		api.get<Ticket[]>(`/tickets?${qs}`).then((r) => {
+			tickets = r;
+			loaded = true;
+		});
 	});
 
-	async function create(e: SubmitEvent) {
-		e.preventDefault();
-		error = '';
-		try {
-			await api.post('/tickets', { ...draft, location: draft.location || null });
-			draft = { ...draft, title: '', body: '', location: '' };
-			showForm = false;
-			await load();
-		} catch (err) {
-			error = (err as Error).message;
-		}
+	function setParam(key: string, value: string) {
+		const u = new URL(page.url.href);
+		for (const k of ['assignee', 'status']) if (key === 'view') u.searchParams.delete(k);
+		if (key === 'view') {
+			if (value === 'me') u.searchParams.set('assignee', 'me');
+			if (value === 'none') u.searchParams.set('assignee', 'none');
+			if (value === 'syndic') u.searchParams.set('status', 'waiting_syndic');
+		} else if (value) u.searchParams.set(key, value);
+		else u.searchParams.delete(key);
+		goto(u.pathname + u.search, { replace: true });
 	}
+
+	const view = $derived(assignee === 'me' ? 'me' : assignee === 'none' ? 'none' : status === 'waiting_syndic' ? 'syndic' : '');
+	const views = [
+		{ id: '', label: 'Tous', icon: 'list' },
+		{ id: 'me', label: 'Les miens', icon: 'check' },
+		{ id: 'none', label: 'Sans responsable', icon: 'userPlus' },
+		{ id: 'syndic', label: 'Attente syndic', icon: 'building' }
+	];
+
+	const filtered = $derived(
+		tickets.filter((t) => !q || (t.title + ' ' + t.body + ' ' + (t.location ?? '')).toLowerCase().includes(q.toLowerCase()))
+	);
+	const openT = $derived(filtered.filter((t) => !isClosed(t.status)));
+	const closedT = $derived(filtered.filter((t) => isClosed(t.status)));
 </script>
 
-<div class="row head">
-	<h1>Tickets</h1>
-	<button onclick={() => (showForm = !showForm)}>{showForm ? 'Annuler' : owner ? '+ Nouveau ticket' : 'Signaler un problème'}</button>
-</div>
-
-{#if showForm}
-	<form class="card stack" onsubmit={create}>
-		{#if owner}
-			<div class="row">
-				<label class="grow">
-					Type
-					<select bind:value={draft.kind}>
-						{#each Object.entries(KIND_LABEL) as [k, label]}<option value={k}>{label}</option>{/each}
-					</select>
-				</label>
-				<label class="grow">
-					Visible par
-					<select bind:value={draft.audience}>
-						<option value="all">Tous (résidents inclus)</option>
-						<option value="owners">Copropriétaires</option>
-						{#if staff}<option value="council">Conseil syndical</option>{/if}
-					</select>
-				</label>
-			</div>
-		{/if}
-		<label>Titre <input required bind:value={draft.title} placeholder="ex. Ampoule grillée au 1er étage" /></label>
-		<label>Détails <textarea rows="4" bind:value={draft.body}></textarea></label>
-		<div class="row">
-			<label class="grow">Où ? <input bind:value={draft.location} placeholder="ex. Escalier 2, 1er étage" /></label>
-			<label class="grow">
-				Urgence
-				<select bind:value={draft.priority}>
-					<option value="low">Faible</option>
-					<option value="normal">Normale</option>
-					<option value="high">Haute</option>
-					<option value="urgent">Urgente (fuite, sécurité…)</option>
-				</select>
-			</label>
-		</div>
-		{#if error}<p class="error">{error}</p>{/if}
-		<button>Envoyer</button>
-	</form>
-{/if}
-
-{#if owner}
-	<div class="row filters">
-		<button class:secondary={kind !== ''} onclick={() => (kind = '')}>Tous</button>
-		{#each Object.entries(KIND_LABEL) as [k, label]}
-			<button class:secondary={kind !== k} onclick={() => (kind = k as TicketKind)}>{label}</button>
-		{/each}
+<div class="page-head">
+	<div>
+		<span class="eyebrow">Le suivi de l'immeuble</span>
+		<h1>Sujets & signalements</h1>
 	</div>
+	<div class="row">
+		<a class="btn brick" href="/tickets/nouveau?type=incident"><Icon name="wrench" size={18} /> Signaler</a>
+		{#if isOwner}<a class="btn" href="/tickets/nouveau"><Icon name="plus" size={18} /> Nouveau sujet</a>{/if}
+	</div>
+</div>
+
+<div class="toolbar">
+	{#if isOwner}
+		<div class="seg" role="tablist">
+			{#each views as v (v.id)}
+				<button role="tab" aria-selected={view === v.id} class:on={view === v.id} onclick={() => setParam('view', v.id)}>
+					<Icon name={v.icon} size={16} /> {v.label}
+				</button>
+			{/each}
+		</div>
+	{/if}
+	<div class="row filters">
+		<select value={kind} onchange={(e) => setParam('kind', e.currentTarget.value)} aria-label="Type">
+			<option value="">Tous les types</option>
+			{#each Object.entries(KIND_LABEL) as [k, l] (k)}<option value={k}>{l}</option>{/each}
+		</select>
+		<label class="search">
+			<Icon name="search" size={18} />
+			<input bind:value={q} placeholder="Rechercher…" aria-label="Rechercher" />
+		</label>
+	</div>
+</div>
+
+{#if kind}
+	<p class="muted small kind-note"><Icon name={KIND_ICON[kind]} size={15} /> Filtre : {KIND_LABEL[kind]} · <button class="linklike" onclick={() => setParam('kind', '')}>retirer</button></p>
 {/if}
 
-<div class="stack">
-	{#each tickets as t (t.id)}
-		<a class="card ticket" href="/tickets/{t.id}" class:closed={t.status === 'done' || t.status === 'cancelled'}>
-			<div class="row">
-				<span class="badge">{KIND_LABEL[t.kind]}</span>
-				<span class="badge" class:sun={t.status === 'waiting_syndic'}>{STATUS_LABEL[t.status]}</span>
-				{#if t.priority === 'urgent' || t.priority === 'high'}<span class="badge prio">{t.priority === 'urgent' ? 'Urgent' : 'Prioritaire'}</span>{/if}
-			</div>
-			<strong class="title">{t.title}</strong>
-			<span class="muted">
-				{t.location ? `${t.location} · ` : ''}par {t.created_by_name} · mis à jour le {fmtDate(t.updated_at)}
-				{t.comment_count ? ` · 💬 ${t.comment_count}` : ''}
-			</span>
-		</a>
-	{:else}
-		<p class="muted">Aucun ticket.</p>
-	{/each}
-</div>
+{#if !loaded}
+	<div class="stack"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>
+{:else if openT.length === 0 && closedT.length === 0}
+	<Empty art={view === 'me' ? 'tools' : 'board'} title={view === 'me' ? 'Vous ne portez aucun sujet' : 'Aucun sujet ici'} text={view === 'me' ? "Parcourez les sujets sans responsable et prenez-en un." : 'Rien à afficher avec ces filtres.'}>
+		{#if view === 'me'}<button class="btn sun" onclick={() => setParam('view', 'none')}>Voir les sujets libres</button>{/if}
+	</Empty>
+{:else}
+	<p class="count muted small">{openT.length} ouvert{openT.length > 1 ? 's' : ''}{closedT.length ? ` · ${closedT.length} terminé${closedT.length > 1 ? 's' : ''}` : ''}</p>
+	<div class="stack">
+		{#each openT as t (t.id)}<TicketCard ticket={t} />{/each}
+	</div>
+	{#if closedT.length}
+		<button class="closed-toggle linklike" onclick={() => setParam('fermes', showClosed ? '' : '1')}>
+			{showClosed ? 'Masquer' : 'Afficher'} les {closedT.length} sujets terminés
+		</button>
+		{#if showClosed}
+			<div class="stack">{#each closedT as t (t.id)}<TicketCard ticket={t} />{/each}</div>
+		{/if}
+	{/if}
+{/if}
 
 <style>
-	.head {
+	.toolbar {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.8rem;
 		justify-content: space-between;
+		align-items: center;
+		margin-bottom: 1.2rem;
 	}
-	.grow {
-		flex: 1 1 200px;
+	.filters select {
+		width: auto;
 	}
-	.filters {
-		margin: 1rem 0;
-	}
-	.filters button {
-		padding: 0.25rem 0.75rem;
-	}
-	.ticket {
-		display: grid;
+	.kind-note {
+		display: flex;
+		align-items: center;
 		gap: 0.3rem;
-		color: var(--ink);
-		text-decoration: none;
+		margin-bottom: 0.8rem;
 	}
-	.ticket.closed {
-		opacity: 0.6;
+	.count {
+		margin-bottom: 0.6rem;
 	}
-	.title {
-		font-size: 1.1rem;
+	.closed-toggle {
+		display: block;
+		margin: 1.5rem auto 1rem;
 	}
-	.prio {
-		background: var(--danger);
-		color: #fff;
+	.sk {
+		height: 5.5rem;
+		border-radius: var(--wobble);
+		background: var(--card-2);
+		animation: pulse 1s ease-in-out infinite alternate;
+	}
+	@keyframes pulse {
+		to { opacity: 0.5; }
 	}
 </style>

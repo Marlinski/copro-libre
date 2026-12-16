@@ -1,0 +1,15 @@
+# HTTPS : ajouter l'annotation cert-manager de votre cluster et la section tls, par ex. :
+#   annotations: { cert-manager.io/cluster-issuer: letsencrypt-prod }
+#   tls: [{ hosts: [copro.example.org], secretName: copro-tls }]
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: app
+spec:
+  rules:
+    - host: copro.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: app, port: { name: http } } }

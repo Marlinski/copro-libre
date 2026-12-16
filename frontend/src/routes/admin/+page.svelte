@@ -1,7 +1,11 @@
 <script lang="ts">
 	import QRCode from 'qrcode';
-	import { api, atLeast, ROLE_LABEL, type Role } from '#lib/api.ts';
-	import { session } from '#lib/session.svelte.ts';
+	import { api, atLeast, ROLE_LABEL, fmtDate, type Role } from '#lib/api.ts';
+	import { session, loadPeople } from '#lib/session.svelte.ts';
+	import Icon from '#lib/components/Icon.svelte';
+	import Person from '#lib/components/Person.svelte';
+	import Empty from '#lib/components/Empty.svelte';
+	import { RELATION_FR, type LotInfo } from '#lib/components/Maquette3D.svelte';
 
 	interface UserRow {
 		id: string;
@@ -12,177 +16,365 @@
 		status: 'pending' | 'active' | 'disabled';
 		building: string | null;
 		apartment: string | null;
+		requested_lot: string | null;
+		requested_relation: 'owner' | 'tenant' | 'resident' | null;
+		created_at: string;
 	}
 	interface Invite {
 		code: string;
 		label: string;
 		role: 'owner' | 'resident';
-		auto_approve: boolean;
 		active: boolean;
 	}
 
 	let users = $state<UserRow[]>([]);
 	let invites = $state<Invite[]>([]);
+	let lots = $state<LotInfo[]>([]);
 	let qr = $state<Record<string, string>>({});
-	let draft = $state({ label: '', role: 'resident', auto_approve: false });
+	let draft = $state({ label: '', role: 'resident' });
+	let filter = $state('');
+	// choix de logement par inscription en attente (pré-rempli avec ce que la personne a indiqué)
+	let choice = $state<Record<string, { lot: string; relation: string }>>({});
 
 	const isAdmin = $derived(atLeast(session.user, 'admin'));
-	const joinUrl = (code: string) => `${location.origin}/rejoindre?code=${code}`;
+	// Lien court : la page /i/<code> donne un bel aperçu dans WhatsApp puis ouvre le formulaire.
+	const joinUrl = (code: string) => `${location.origin}/i/${code}`;
+	let copied = $state('');
+	const shareText = (i: Invite) =>
+		i.role === 'owner'
+			? `Bonjour à tous ! La copropriété a maintenant son espace en ligne : signalements, suivi des sujets avec le syndic et documents de la copro. Pour vous inscrire (1 minute, validé par le conseil syndical) : ${joinUrl(i.code)}`
+			: `Bonjour ! L'immeuble a maintenant son espace en ligne pour signaler un problème et suivre ce qui se passe dans la résidence. Pour vous inscrire (1 minute) : ${joinUrl(i.code)}`;
+	async function copyLink(i: Invite) {
+		await navigator.clipboard.writeText(shareText(i));
+		copied = i.code;
+		setTimeout(() => (copied = ''), 2500);
+	}
+	const whatsapp = (i: Invite) => `https://wa.me/?text=${encodeURIComponent(shareText(i))}`;
+	async function nativeShare(i: Invite) {
+		try {
+			await navigator.share({ title: session.copro.name, text: shareText(i) });
+		} catch {
+			/* annulé */
+		}
+	}
+	const canShare = typeof navigator !== 'undefined' && 'share' in navigator;
 
 	async function load() {
-		[users, invites] = await Promise.all([api.get<UserRow[]>('/admin/users'), api.get<Invite[]>('/admin/invites')]);
-		for (const i of invites) qr[i.code] = await QRCode.toDataURL(joinUrl(i.code), { margin: 1, width: 240 });
+		[users, invites, lots] = await Promise.all([
+			api.get<UserRow[]>('/admin/users'),
+			api.get<Invite[]>('/admin/invites'),
+			api.get<LotInfo[]>('/lots').catch(() => [] as LotInfo[])
+		]);
+		for (const u of users.filter((u) => u.status === 'pending'))
+			choice[u.id] ??= {
+				lot: lots.find((l) => l.number === u.requested_lot)?.id ?? '',
+				relation: u.requested_relation ?? (u.role === 'owner' ? 'owner' : 'tenant')
+			};
+		for (const i of invites) qr[i.code] = await QRCode.toDataURL(joinUrl(i.code), { margin: 1, width: 360 });
 	}
-	if (atLeast(session.user, 'council')) load();
+	let started = false;
+	$effect(() => {
+		if (atLeast(session.user, 'council') && !started) {
+			started = true;
+			load();
+		}
+	});
 
-	async function updateUser(id: string, patch: Partial<Pick<UserRow, 'role' | 'status'>>) {
+	async function updateUser(id: string, patch: Record<string, unknown>) {
 		await api.patch(`/admin/users/${id}`, patch);
 		await load();
+		await loadPeople();
+	}
+	function approve(u: UserRow) {
+		const c = choice[u.id];
+		updateUser(u.id, { status: 'active', ...(c?.lot ? { lot_id: c.lot, relation: c.relation } : {}) });
 	}
 
 	async function createInvite(e: SubmitEvent) {
 		e.preventDefault();
-		await api.post('/admin/invites', draft);
-		draft = { label: '', role: 'resident', auto_approve: false };
+		await api.post('/admin/invites', { ...draft, auto_approve: false });
+		draft = { label: '', role: 'resident' };
 		await load();
 	}
-
 	async function toggleInvite(i: Invite) {
 		await api.patch(`/admin/invites/${i.code}`, { active: !i.active });
 		await load();
 	}
+	function printInvite(i: Invite) {
+		const w = window.open('', '_blank');
+		if (!w) return;
+		w.document.write(`<!doctype html><title>${i.label}</title><body style="font-family:Georgia,serif;text-align:center;padding:3rem">
+			<h1 style="font-weight:400;font-size:2.4rem;margin:0">${session.copro.name}</h1>
+			<p style="font-size:1.3rem">Annonces, signalements et suivi de l'immeuble</p>
+			<img src="${qr[i.code]}" style="width:12cm;height:12cm"/>
+			<p style="font-size:1.2rem">Scannez avec l'appareil photo de votre téléphone pour rejoindre l'espace de la résidence.</p>
+			<p style="color:#666">ou ${location.host}/i/${i.code}</p></body>`);
+		w.document.close();
+		w.onload = () => w.print();
+	}
 
+	const lotsById = $derived(Object.fromEntries(lots.map((l) => [l.id, l])));
+	const lotsOf = (id: string) => lots.filter((l) => l.occupants.some((o) => o.user_id === id));
+	const lotName = (l: LotInfo) => `Lot ${l.number} · ${l.label}`;
 	const pending = $derived(users.filter((u) => u.status === 'pending'));
-	const others = $derived(users.filter((u) => u.status !== 'pending'));
+	const others = $derived(
+		users
+			.filter((u) => u.status !== 'pending')
+			.filter((u) => !filter.trim() || `${u.display_name} ${u.email ?? ''} ${u.phone ?? ''}`.toLowerCase().includes(filter.trim().toLowerCase()))
+	);
+	const apartments = $derived(lots.filter((l) => l.kind === 'appartement'));
 </script>
 
-<h1>Membres</h1>
-
-{#if pending.length}
-	<h2>Inscriptions à valider ({pending.length})</h2>
-	<div class="stack">
-		{#each pending as u (u.id)}
-			<div class="card row between">
-				<div>
-					<strong>{u.display_name}</strong> · {ROLE_LABEL[u.role]}<br />
-					<span class="muted">{u.email} {u.phone ?? ''} · {u.building ?? ''} {u.apartment ?? ''}</span>
-				</div>
-				<div class="row">
-					<button onclick={() => updateUser(u.id, { status: 'active' })}>Valider</button>
-					<button class="secondary" onclick={() => updateUser(u.id, { status: 'disabled' })}>Refuser</button>
-				</div>
-			</div>
-		{/each}
+<header class="page-head">
+	<div>
+		<span class="eyebrow">Conseil syndical</span>
+		<h1>Membres</h1>
+		<p class="lead muted">Toute arrivée est validée ici, et rattachée à son logement. Personne n'entre sans votre accord.</p>
 	</div>
+</header>
+
+<h2 class="section-title">Inscriptions à valider <span class="count">{pending.length}</span></h2>
+{#if !pending.length}
+	<p class="muted small">Aucune demande en attente. Les nouvelles demandes vous sont aussi signalées par email.</p>
+{:else}
+	<ul class="rows">
+		{#each pending as u (u.id)}
+			<li class="pending">
+				<div class="who">
+					<Person name={u.display_name} label={`demande du ${fmtDate(u.created_at)}`} full />
+					<span class="contact">{u.email ?? ''}{u.phone ? ` · ${u.phone}` : ''}</span>
+					{#if u.requested_lot || u.apartment}
+						<span class="said">Indique : {[u.requested_relation && RELATION_FR[u.requested_relation], u.requested_lot && `lot ${u.requested_lot}`, u.apartment].filter(Boolean).join(' · ')}</span>
+					{/if}
+				</div>
+				<div class="assign">
+					{#if choice[u.id]}
+						<select bind:value={choice[u.id].relation} aria-label="Relation au logement">
+							{#each Object.entries(RELATION_FR) as [r, l] (r)}<option value={r}>{l}</option>{/each}
+						</select>
+						<select bind:value={choice[u.id].lot} aria-label="Logement">
+							<option value="">Sans logement</option>
+							{#each apartments as l (l.id)}<option value={l.id}>{lotName(l)}{l.floor ? ` · ${l.floor}` : ''}</option>{/each}
+						</select>
+					{/if}
+				</div>
+				<div class="act">
+					<button class="btn sm" onclick={() => approve(u)}><Icon name="check" size={15} /> Valider</button>
+					<button class="btn quiet sm" onclick={() => updateUser(u.id, { status: 'disabled' })}>Refuser</button>
+				</div>
+			</li>
+		{/each}
+	</ul>
 {/if}
 
-<h2>Annuaire</h2>
-<div class="table-wrap">
-	<table>
-		<thead><tr><th>Nom</th><th>Contact</th><th>Logement</th><th>Rôle</th><th>Statut</th></tr></thead>
-		<tbody>
-			{#each others as u (u.id)}
-				<tr class:disabled={u.status === 'disabled'}>
-					<td>{u.display_name}</td>
-					<td>{u.email ?? ''}<br /><span class="muted">{u.phone ?? ''}</span></td>
-					<td>{u.building ?? ''} {u.apartment ?? ''}</td>
-					<td>
-						<select value={u.role} onchange={(e) => updateUser(u.id, { role: (e.currentTarget as HTMLSelectElement).value as Role })}>
-							{#each Object.entries(ROLE_LABEL) as [r, label]}
-								<option value={r} disabled={!isAdmin && (r === 'council' || r === 'admin')}>{label}</option>
-							{/each}
-						</select>
-					</td>
-					<td>
-						{#if u.status === 'active'}
-							<button class="link" onclick={() => updateUser(u.id, { status: 'disabled' })}>Désactiver</button>
-						{:else}
-							<button class="link" onclick={() => updateUser(u.id, { status: 'active' })}>Réactiver</button>
-						{/if}
-					</td>
-				</tr>
-			{/each}
-		</tbody>
-	</table>
-</div>
-
-<h2>QR codes d'invitation</h2>
-<p class="muted">
-	À imprimer et afficher dans le hall. Changez de code (et désactivez l'ancien) si l'affiche est abîmée ou
-	si trop d'inscriptions indésirables arrivent.
-</p>
-<form class="card row" onsubmit={createInvite}>
-	<label class="grow">Libellé <input required bind:value={draft.label} placeholder="ex. Affiche hall immeuble gauche" /></label>
-	<label>
-		Rôle
-		<select bind:value={draft.role}>
-			<option value="resident">Résident / locataire</option>
-			<option value="owner">Copropriétaire</option>
-		</select>
+<h2 class="section-title">
+	Annuaire <span class="count">{users.filter((u) => u.status === 'active').length} actifs</span>
+	<label class="search mini">
+		<Icon name="search" size={15} />
+		<input type="search" placeholder="Nom, email…" bind:value={filter} aria-label="Filtrer l'annuaire" />
 	</label>
-	<label class="row plain"><input type="checkbox" bind:checked={draft.auto_approve} /> Validation automatique</label>
-	<button>Créer</button>
+</h2>
+{#if others.length}
+	<ul class="rows">
+		{#each others as u (u.id)}
+			<li class="member" class:off={u.status === 'disabled'}>
+				<Person name={u.display_name} label={u.status === 'disabled' ? 'Désactivé' : ROLE_LABEL[u.role]} full />
+				<span class="contact">{u.email ?? ''}{u.phone && !u.phone.startsWith('supprimé') ? ` · ${u.phone}` : ''}</span>
+				<span class="lots">
+					{#each lotsOf(u.id) as l (l.id)}
+						<a class="chip" href="/lots#lot-{l.number}">Lot {l.number}</a>
+					{:else}
+						<a class="chip empty" href="/lots">Aucun lot</a>
+					{/each}
+				</span>
+				<select value={u.role} onchange={(e) => updateUser(u.id, { role: (e.currentTarget as HTMLSelectElement).value })} aria-label="Rôle de {u.display_name}">
+					{#each Object.entries(ROLE_LABEL) as [r, label] (r)}
+						<option value={r} disabled={!isAdmin && (r === 'council' || r === 'admin')}>{label}</option>
+					{/each}
+				</select>
+				{#if u.status === 'active'}
+					<button class="btn quiet sm" onclick={() => updateUser(u.id, { status: 'disabled' })}>Désactiver</button>
+				{:else}
+					<button class="btn quiet sm" onclick={() => updateUser(u.id, { status: 'active' })}>Réactiver</button>
+				{/if}
+			</li>
+		{/each}
+	</ul>
+{:else}
+	<Empty art="people" title="Personne" text="Aucun membre ne correspond." />
+{/if}
+
+<h2 class="section-title">Invitations <span class="count">liens et QR codes</span></h2>
+<p class="muted small">
+	Une invitation = un lien à coller dans un groupe (WhatsApp, email…) et un QR code à afficher dans le hall. Chaque
+	inscription reste à valider ici. Si un lien circule trop largement, créez-en un nouveau et désactivez l'ancien.
+</p>
+<form class="row new-invite" onsubmit={createInvite}>
+	<input required bind:value={draft.label} placeholder="Libellé, ex. Groupe WhatsApp propriétaires" aria-label="Libellé de l'invitation" />
+	<select bind:value={draft.role} aria-label="Public">
+		<option value="resident">Habitants et locataires</option>
+		<option value="owner">Copropriétaires</option>
+	</select>
+	<button class="btn sm"><Icon name="plus" size={15} /> Nouvelle invitation</button>
 </form>
 <div class="invites">
 	{#each invites as i (i.code)}
-		<div class="card invite" class:disabled={!i.active}>
+		<div class="invite" class:off={!i.active}>
 			{#if qr[i.code]}<img src={qr[i.code]} alt="QR code {i.label}" />{/if}
 			<strong>{i.label}</strong>
-			<span class="muted">{ROLE_LABEL[i.role]} · {i.auto_approve ? 'auto' : 'validation manuelle'}</span>
-			<code>{i.code}</code>
-			<button class="link" onclick={() => toggleInvite(i)}>{i.active ? 'Désactiver' : 'Réactiver'}</button>
+			<span class="muted small">{i.role === 'owner' ? 'Copropriétaires' : 'Habitants et locataires'} · code {i.code}</span>
+			{#if i.active}
+				<code class="link">{joinUrl(i.code).replace(/^https?:\/\//, '')}</code>
+				<div class="row share">
+					<a class="btn sm wa" href={whatsapp(i)} target="_blank" rel="noopener"><Icon name="message" size={14} /> WhatsApp</a>
+					<button class="btn ghost sm" onclick={() => copyLink(i)}><Icon name={copied === i.code ? 'check' : 'send'} size={14} /> {copied === i.code ? 'Message copié' : 'Copier le message'}</button>
+					{#if canShare}<button class="btn ghost sm" onclick={() => nativeShare(i)}>Partager…</button>{/if}
+				</div>
+			{/if}
+			<div class="row">
+				{#if i.active}<button class="btn ghost sm" onclick={() => printInvite(i)}><Icon name="printer" size={14} /> Imprimer</button>{/if}
+				<button class="btn quiet sm" onclick={() => toggleInvite(i)}>{i.active ? 'Désactiver' : 'Réactiver'}</button>
+			</div>
 		</div>
 	{/each}
 </div>
 
 <style>
-	.between {
-		justify-content: space-between;
+	.rows {
+		list-style: none;
+		margin: 0;
+		padding: 0;
 	}
-	.grow {
-		flex: 1 1 220px;
+	.pending {
+		display: grid;
+		grid-template-columns: minmax(15rem, 1fr) minmax(16rem, 1.2fr) auto;
+		gap: 1rem;
+		align-items: center;
+		padding: 0.9rem 0.3rem;
 	}
-	.plain {
-		font-weight: 400;
+	.who {
+		display: grid;
+		gap: 0.2rem;
 	}
-	.table-wrap {
-		overflow-x: auto;
+	.contact,
+	.said {
+		font-size: 0.82rem;
+		color: var(--muted);
 	}
-	table {
-		width: 100%;
-		border-collapse: collapse;
+	.said {
+		color: var(--ink-2);
 	}
-	th,
-	td {
-		text-align: left;
-		padding: 0.45rem 0.5rem;
-		border-bottom: 1px solid var(--line);
-		vertical-align: top;
+	.assign {
+		display: flex;
+		gap: 0.4rem;
+		flex-wrap: wrap;
 	}
-	td select {
+	.assign select {
 		width: auto;
-		padding: 0.2rem 0.4rem;
+		flex: 1 1 8rem;
 	}
-	.disabled {
+	.act {
+		display: flex;
+		gap: 0.4rem;
+	}
+	.member {
+		display: grid;
+		grid-template-columns: minmax(13rem, 1fr) minmax(12rem, 1fr) minmax(8rem, auto) 9.5rem 7rem;
+		gap: 1rem;
+		align-items: center;
+		padding: 0.6rem 0.3rem;
+	}
+	.member select {
+		width: 100%;
+		padding: 0.3rem 0.4rem;
+		font-size: 0.86rem;
+	}
+	.off {
 		opacity: 0.5;
+	}
+	.lots {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.3rem;
+	}
+	.chip {
+		font-size: 0.76rem;
+		padding: 0.15rem 0.45rem;
+		border: 1px solid var(--line);
+		color: var(--ink-2);
+		text-decoration: none;
+		white-space: nowrap;
+	}
+	.chip:hover {
+		border-color: var(--ink);
+	}
+	.chip.empty {
+		color: var(--muted);
+		border-style: dashed;
+	}
+	.search.mini {
+		margin-left: auto;
+		font-family: var(--font-body, inherit);
+		font-size: 0.85rem;
+	}
+	.search.mini input {
+		min-width: 9rem;
+		padding: 0.3rem 0;
+	}
+	.new-invite {
+		gap: 0.5rem;
+		flex-wrap: wrap;
+		margin: 0.8rem 0;
+	}
+	.new-invite input {
+		flex: 1 1 16rem;
+	}
+	.new-invite select {
+		width: auto;
 	}
 	.invites {
 		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-		gap: 0.75rem;
-		margin-top: 0.75rem;
+		grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+		gap: 1rem;
 	}
 	.invite {
 		display: grid;
 		justify-items: center;
-		gap: 0.3rem;
+		gap: 0.4rem;
 		text-align: center;
+		padding: 1.2rem;
+		background: var(--card);
+		border: 1px solid var(--line);
+	}
+	.invite .link {
+		font-size: 0.82rem;
+		padding: 0.3rem 0.5rem;
+		border-radius: 6px;
+		background: var(--surface-2, #f1ece2);
+		word-break: break-all;
+		user-select: all;
+	}
+	.invite .share {
+		flex-wrap: wrap;
+		gap: 0.4rem;
+		justify-content: center;
+	}
+	.invite .wa {
+		background: #1f8a4c;
+		border-color: #1f8a4c;
+		color: #fff;
 	}
 	.invite img {
-		width: 180px;
-		height: 180px;
+		width: 170px;
+		height: 170px;
 		background: #fff;
 		padding: 6px;
-		border-radius: 6px;
+	}
+	@media (max-width: 960px) {
+		.pending,
+		.member {
+			grid-template-columns: 1fr;
+			gap: 0.5rem;
+		}
 	}
 </style>

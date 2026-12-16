@@ -7,3 +7,7 @@ target/
 node_modules/
 frontend/build/
 frontend/.svelte-kit/
+deploy/k8s/instance.env
+deploy/k8s/postgres.env
+deploy/instances/*
+!deploy/instances/README.md

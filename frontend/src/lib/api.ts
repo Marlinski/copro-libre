@@ -23,8 +23,28 @@ export const api = {
 	get: <T>(path: string) => request<T>('GET', path),
 	post: <T>(path: string, body?: unknown) => request<T>('POST', path, body ?? {}),
 	patch: <T>(path: string, body: unknown) => request<T>('PATCH', path, body),
-	del: <T>(path: string) => request<T>('DELETE', path)
+	del: <T>(path: string) => request<T>('DELETE', path),
+	/** Envoi de fichiers (multipart) ; le navigateur pose lui-même le Content-Type. */
+	upload: async <T>(path: string, files: File[]): Promise<T> => {
+		const form = new FormData();
+		for (const f of files) form.append('files', f, f.name);
+		const res = await fetch(`/api${path}`, { method: 'POST', credentials: 'same-origin', body: form });
+		const data = await res.json().catch(() => null);
+		if (!res.ok) throw new ApiError(res.status, data?.error ?? (res.status === 413 ? 'Fichier trop lourd (25 Mo maximum)' : `Erreur ${res.status}`));
+		return data as T;
+	}
 };
+
+export interface Attachment {
+	id: string;
+	title: string;
+	size_bytes: number;
+	content_type: string;
+	uploaded_by: string | null;
+	uploaded_by_name: string | null;
+	comment_id: string | null;
+	created_at: string;
+}
 
 export type Role = 'resident' | 'owner' | 'council' | 'admin';
 
@@ -36,6 +56,15 @@ export interface User {
 	role: Role;
 	building: string | null;
 	apartment: string | null;
+	avatar: string | null;
+	avatar_color: string | null;
+}
+
+export interface PersonInfo {
+	id: string;
+	display_name: string;
+	avatar: string | null;
+	avatar_color: string | null;
 }
 
 export interface Announcement {
@@ -66,15 +95,44 @@ export interface Ticket {
 	assignee_name: string | null;
 	due_date: string | null;
 	source: string | null;
+	meeting_id: string | null;
+	meeting_title: string | null;
+	pin_x: number | null;
+	pin_y: number | null;
+	pin_z: number | null;
 	comment_count: number;
+	info_count: number;
 	created_at: string;
 	updated_at: string;
 }
 
-export interface Comment {
+export type ActivityKind = 'comment' | 'info' | 'created' | 'status' | 'assigned' | 'unassigned' | 'priority' | 'attachment' | 'attachment_removed';
+export interface Activity {
 	id: string;
+	kind: ActivityKind;
 	author_name: string;
-	body: string;
+	body: string | null;
+	created_at: string;
+}
+export interface TicketDetail {
+	ticket: Ticket;
+	infos: Activity[];
+	activity: Activity[];
+	can_edit: boolean;
+	can_claim: boolean;
+}
+
+export interface Meeting {
+	id: string;
+	title: string;
+	held_on: string;
+	attendees: string;
+	notes: string;
+	audience: 'all' | 'owners' | 'council';
+	created_by_name: string;
+	ticket_count: number;
+	open_count: number;
+	unassigned_count: number;
 	created_at: string;
 }
 
@@ -83,10 +141,11 @@ export interface Document {
 	title: string;
 	folder: string;
 	visibility: 'owners' | 'council';
-	source: 'upload' | 'syndic';
+	source: 'upload' | 'syndic' | 'ticket';
 	size_bytes: number;
 	content_type: string;
 	created_at: string;
+	ticket_id: string | null;
 }
 
 const RANK: Record<Role, number> = { resident: 0, owner: 1, council: 2, admin: 3 };
@@ -116,6 +175,8 @@ export interface CoproConfig {
 	name: string;
 	address: string | null;
 	buildings: string[];
+	privacy_contact: string | null;
+	hosting: string | null;
 }
 
 export const fmtDate = (iso: string) =>
